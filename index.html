@@ -38,7 +38,7 @@ input{width:100%;padding:14px;margin:6px 0;border-radius:12px;font-size:16px}[hi
 <main>
 <h1>عبدالرحمن ♡ الملكة ريم</h1>
 <p>عمرين بقلب واحد 💍 | 400 تساؤل وتحدٍ</p>
-<section id="login"><input id="email" type="email" placeholder="البريد الإلكتروني"><input id="password" type="password" placeholder="كلمة المرور"><button id="enter">دخول</button></section><p id="status" role="status"></p><button id="logout" hidden>خروج</button><div id="game" hidden><section>
+<section id="login"><input id="email" type="email" placeholder="البريد الإلكتروني"><input id="password" type="password" placeholder="كلمة المرور"><button id="enter">دخول</button></section><p id="status" role="status"></p><button id="logout" hidden>خروج</button><div id="game" hidden><section><h2>♛ عالمنا الخاص ♛</h2><p>ألف حكاية وحب بلا نهاية</p><button onclick="daily()">💌 تساؤل اليوم</button><button onclick="randomQuestion()">🎲 تساؤل عشوائي</button><p id="points"></p></section><section>
 <button onclick="mode('know')">💬 تعارف</button>
 <button onclick="mode('guess')">🎯 كم تعرفني؟</button>
 <button onclick="mode('choice')">💕 لو خيروك</button>
@@ -72,9 +72,9 @@ const auth=getAuth(app),db=getFirestore(app),questions={"know":["ما الذي �
 const ids=["G9f7Cusy3hZKOD0AC7iqscpvE0I3","Dn5ossjR82bwdjAQd0k9uq3qyft1"],names=["عبدالرحمن","الملكة ريم"],el=id=>document.getElementById(id);
 let current="know",index=0,me=-1,rows=[{},{}],stops=[],dirty=false;
 const status=s=>el("status").textContent=s;
-function render(reset=false){if(me<0)return;const key=current+"-"+index;el("question").textContent=questions[current][index];el("turn").textContent=names[me]+" ♡ | "+(index+1)+" / "+questions[current].length;if(reset)dirty=false;if(!dirty)el("answer").value=rows[me][key]?.answer||"";el("a").textContent=Object.keys(rows[0]).length;el("r").textContent=Object.keys(rows[1]).length;el("notes").replaceChildren();for(let i=0;i<2;i++){const p=document.createElement("p");p.textContent=names[i]+": "+(rows[i][key]?.answer||"لم يجب بعد");el("notes").append(p)}}
+function render(reset=false){if(me<0)return;const key=current+"-"+index;el("question").textContent=questions[current][index];el("turn").textContent=names[me]+" ♡ | "+(index+1)+" / "+questions[current].length;if(reset)dirty=false;if(!dirty)el("answer").value=rows[me][key]?.answer||"";el("points").textContent="🏆 نقاطي: "+Object.keys(rows[me]).length*10;el("a").textContent=Object.keys(rows[0]).length;el("r").textContent=Object.keys(rows[1]).length;el("notes").replaceChildren();for(let i=0;i<2;i++){const p=document.createElement("p");p.textContent=names[i]+": "+(rows[i][key]?.answer||"لم يجب بعد");el("notes").append(p)}}
 el("answer").oninput=()=>dirty=true;
-window.mode=m=>{current=m;index=0;render(true)};
+window.daily=()=>{current="know";index=Math.floor(Date.now()/86400000)%questions.know.length;render(true)};window.randomQuestion=()=>{const keys=Object.keys(questions);current=keys[Math.floor(Math.random()*keys.length)];index=Math.floor(Math.random()*questions[current].length);render(true)};window.mode=m=>{current=m;index=0;render(true)};
 window.next=()=>{index=(index+1)%questions[current].length;render(true)};
 window.prev=()=>{index=(index+questions[current].length-1)%questions[current].length;render(true)};
 window.save=async()=>{if(me<0)return;const answer=el("answer").value.trim();if(!answer)return;try{await setDoc(doc(db,"answers",ids[me],"questions",current+"-"+index),{answer,question:questions[current][index],updatedAt:serverTimestamp()});dirty=false;status("تم حفظ الإجابة 💌")}catch(e){status("تعذر الحفظ: "+e.code)}};
