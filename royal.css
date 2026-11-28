@@ -25,3 +25,9 @@ progress{width:100%;accent-color:var(--gold)}#notice{min-height:1.6rem;text-alig
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem;text-align:center}
 .calendar-grid button{padding:.1rem;font-size:.875rem}.calendar-grid small{overflow:hidden}
+.message .image-button{padding:.25rem;max-width:min(100%,26rem)}.message img{display:block;max-width:100%;max-height:20rem;border-radius:.5rem;object-fit:contain}
+a{color:var(--gold)}
+body.light{color-scheme:light;--bg:#f8e8eb;--panel:#fff5f0;--line:#b67c87;--gold:#773846;--ink:#321423;--muted:#683e4e;background:radial-gradient(ellipse at 50% 4%,#ecc7cf,transparent 35rem),var(--bg)}
+body.light .card,body.light button,body.light input,body.light textarea,body.light select{background:#f5e3e6}
+body.light .primary{background:#773846;color:#fff5ec}body.light .wheel span{background:#fff5f0}
+body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none!important;transition:none!important}

@@ -2,7 +2,7 @@
   "name": "ar-royal-edition",
   "private": true,
   "scripts": {
-    "test": "node scripts/content.test.mjs",
+    "test": "node scripts/content.test.mjs && node scripts/games.test.mjs",
     "test:rules": "firebase emulators:exec --only firestore,auth --project demo-ar-royal 'node scripts/firestore.test.mjs'",
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs"
@@ -10,6 +10,8 @@
   "devDependencies": {
     "@firebase/rules-unit-testing": "5.0.0",
     "firebase": "12.7.0",
-    "firebase-tools": "15.1.0"
+    "firebase-admin": "13.6.0",
+    "firebase-tools": "15.1.0",
+    "jsdom": "27.2.0"
   }
 }

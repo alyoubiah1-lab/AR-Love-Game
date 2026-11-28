@@ -3,6 +3,7 @@
   "fieldOverrides": [
     {"collectionGroup":"royalAlbum","fieldPath":"image","indexes":[]},
     {"collectionGroup":"royalChat","fieldPath":"text","indexes":[]},
+    {"collectionGroup":"royalChat","fieldPath":"image","indexes":[]},
     {"collectionGroup":"questions","fieldPath":"answer","indexes":[]},
     {"collectionGroup":"entries","fieldPath":"body","indexes":[]},
     {"collectionGroup":"royalCapsuleContent","fieldPath":"body","indexes":[]}

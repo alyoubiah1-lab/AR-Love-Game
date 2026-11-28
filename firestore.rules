@@ -9,13 +9,39 @@ service cloud.firestore {
     function date(value) { return value is string && value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'); }
     function authored(data) { return self(data.uid) && data.createdAt == request.time; }
 
+    function questionId(id) {
+      return id.matches('(know|guess|choice|love|future|situations|challenge|memories|warmth|feelings|everyday|tomorrow|roots|adventure)-[0-9]{1,3}');
+    }
+    function responded(uid, qid) {
+      return exists(/databases/$(database)/documents/answers/$(uid)/questions/$(qid));
+    }
+    function bothAnswered(qid) {
+      return questionId(qid) && responded(first(),qid) && responded(second(),qid);
+    }
+    function jpeg(value) {
+      return text(value,30,240000) && value.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+=*');
+    }
+
     match /answers/{uid}/questions/{qid} {
       allow list: if self(uid);
-      allow get: if self(uid) || (partner() && uid in [first(), second()] &&
-        exists(/databases/$(database)/documents/answers/$(request.auth.uid)/questions/$(qid)));
-      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['answer','question','updatedAt']) &&
+      allow get: if self(uid) || (partner() && uid in [first(), second()] && questionId(qid) && responded(request.auth.uid,qid));
+      allow create, update: if self(uid) && questionId(qid) && request.resource.data.keys().hasOnly(['answer','question','updatedAt']) &&
         text(request.resource.data.answer, 1, 4000) && text(request.resource.data.question, 1, 1000) &&
         request.resource.data.updatedAt == request.time;
+    }
+    match /royalAnswerReactions/{qid}/by/{uid} {
+      allow get: if partner() && bothAnswered(qid);
+      allow create, update: if self(uid) && bothAnswered(qid) &&
+        request.resource.data.keys().hasOnly(['emoji']) && request.resource.data.emoji in ['❤️','😍','🤝','🥰'];
+      allow delete: if self(uid) && bothAnswered(qid);
+    }
+    match /royalCompatibility/{round}/choices/{uid} {
+      function validRound() { return round.matches('[0-4]'); }
+      allow get: if self(uid) || (partner() && validRound() && uid in [first(),second()] &&
+        exists(/databases/$(database)/documents/royalCompatibility/$(round)/choices/$(request.auth.uid)));
+      allow create, update: if self(uid) && validRound() &&
+        request.resource.data.keys().hasOnly(['choice','updatedAt']) &&
+        text(request.resource.data.choice,1,80) && request.resource.data.updatedAt == request.time;
     }
     match /royalProfiles/{uid}/favorites/{qid} {
       allow read, delete: if self(uid);
@@ -27,6 +53,11 @@ service cloud.firestore {
       allow create, update: if self(uid) && day.matches('daily-[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
         request.resource.data.keys().hasOnly(['completedAt']) && request.resource.data.completedAt == request.time;
     }
+    match /royalProfiles/{uid}/state/progress {
+      allow get: if partner() && uid in [first(),second()];
+      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['total']) &&
+        request.resource.data.total is int && request.resource.data.total >= 0 && request.resource.data.total <= 1000;
+    }
     match /royalProfiles/{uid}/state/chat {
       allow get: if self(uid);
       allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['readAt']) &&
@@ -34,8 +65,10 @@ service cloud.firestore {
     }
     match /royalChat/{id} {
       allow read: if partner();
-      allow create: if request.resource.data.keys().hasOnly(['uid','createdAt','text','replyTo','questionId']) &&
-        authored(request.resource.data) && text(request.resource.data.text, 1, 4000) &&
+      allow create: if request.resource.data.keys().hasOnly(['uid','createdAt','text','replyTo','questionId','image']) &&
+        authored(request.resource.data) && text(request.resource.data.text, 0, 5000) &&
+        (request.resource.data.text.size() > 0 || jpeg(request.resource.data.get('image',''))) &&
+        (!('image' in request.resource.data) || jpeg(request.resource.data.image)) &&
         (request.resource.data.replyTo == '' ||
           (text(request.resource.data.replyTo, 1, 150) &&
           exists(/databases/$(database)/documents/royalChat/$(request.resource.data.replyTo)))) &&
@@ -50,8 +83,7 @@ service cloud.firestore {
       allow read: if partner();
       allow create: if request.resource.data.keys().hasOnly(['uid','createdAt','caption','date','image']) &&
         authored(request.resource.data) && text(request.resource.data.caption, 0, 500) &&
-        date(request.resource.data.date) && text(request.resource.data.image, 30, 240000) &&
-        request.resource.data.image.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+=*');
+        date(request.resource.data.date) && jpeg(request.resource.data.image);
       allow delete: if self(resource.data.get('uid',
         resource.data.get('ownerUid', resource.data.get('userId', ''))));
     }

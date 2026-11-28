@@ -1,5 +1,5 @@
 const prefix = 'ar-royal-shell-';
-const cacheName = prefix + 'v2.0.0';
+const cacheName = prefix + 'v2.0.1';
 const shell = [
   './index.html','./royal.css','./royal.mjs','./firebase-client.mjs','./identity.mjs',
   './questions.mjs','./ui.mjs','./memories.mjs','./journal.mjs','./games.mjs','./manifest.webmanifest',

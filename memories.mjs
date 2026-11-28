@@ -10,28 +10,62 @@ export function chatRow(doc,ctx) {
   return {...data,id:doc.id,uid,name:ctx.names[ctx.ids.indexOf(uid)] || data.senderName || data.name || 'رسالة محفوظة',
     text:String(data.text ?? data.message ?? ''),createdAt:data.createdAt ?? data.timestamp};
 }
-export async function sendChat(ctx,text,replyTo = '',questionId = '') {
+export async function sendChat(ctx,text,replyTo = '',questionId = '',image) {
   const value = text.trim();
-  if (!value || value.length > 4000) throw error('اكتب رسالة من ١ إلى ٤٠٠٠ حرف.');
-  await ctx.fs.addDoc(ctx.col('royalChat'),{uid:ctx.uid,createdAt:ctx.fs.serverTimestamp(),text:value,replyTo,questionId});
+  if ((!value && !image) || value.length > 5000) throw error('أضف صورة أو اكتب رسالة من ١ إلى ٥٠٠٠ حرف.');
+  await ctx.fs.addDoc(ctx.col('royalChat'),{uid:ctx.uid,createdAt:ctx.fs.serverTimestamp(),text:value,replyTo,questionId,...(image?{image}:{})});
+}
+function imageButton(src,caption = 'صورة مشتركة') {
+  if (typeof src !== 'string' || src.length > 1000000 || !oldPhotoPattern.test(src)) return null;
+  const open = button('',()=>{
+    const dialog = $('photo-view'), image = dialog.querySelector('img');
+    image.src = src; image.alt = caption;
+    dialog.querySelector('p').textContent = caption;
+    dialog.showModal();
+  },{ariaLabel:'عرض الصورة بالحجم الكامل',className:'image-button'});
+  open.append(node('img',null,{src,loading:'lazy',alt:caption}));
+  return open;
+}
+function linkedText(text) {
+  const paragraph = node('p',null,{dir:'auto'});
+  for (const part of text.split(/(https?:\/\/[^\s<>]+)/gi)) {
+    if (/^https?:\/\//i.test(part)) {
+      try {
+        const url = new URL(part);
+        paragraph.append(node('a',part,{href:url.href,target:'_blank',rel:'noopener noreferrer'}));
+        continue;
+      } catch { /* Display invalid URLs as text. */ }
+    }
+    paragraph.append(document.createTextNode(part));
+  }
+  return paragraph;
 }
 export function openChat(box,ctx,openQuestion) {
   const {fs} = ctx, active = ctx.activeView(), historical = new Map();
-  let cursor, hasMore, legacyCursor, legacyMore = true, reply;
+  let cursor, hasMore, legacyCursor, legacyMore = true, reply, searchRun = 0;
+  const searchResults = new Map();
+  const searchState = node('small',null,{role:'status'});
   const list = group('messages'), replyBar = group('bar');
   const search = node('input',null,{type:'search',ariaLabel:'بحث في الرسائل المحمّلة',placeholder:'بحث في الرسائل المحمّلة'});
-  const input = node('textarea',null,{name:'text',maxLength:4000,required:true});
+  const input = node('textarea',null,{name:'text',maxLength:4000});
   const composer = form(async data => {
-    if (await ctx.run(()=>sendChat(ctx,data.get('text'),reply?.id))) {
-      input.value = ''; setReply(null);
+    const replyTo = reply?.id;
+    if (await ctx.run(async()=>{
+      const session = ctx.session, photo = data.get('photo');
+      const image = photo?.size ? await compress(photo) : undefined;
+      if (ctx.session !== session) return false;
+      await sendChat(ctx,data.get('text'),replyTo,'',image);
+    })) {
+      composer.reset(); setReply(null);
     }
-  },replyBar,label('رسالتك',input));
+  },replyBar,label('رسالتك',input),
+  label('إرفاق صورة',node('input',null,{type:'file',name:'photo',accept:'image/*'})));
   composer.querySelector('button[type=submit],button:last-child').textContent = 'إرسال';
   function setReply(row) {
     reply = row;
     replyBar.replaceChildren();
     if (row) {
-      replyBar.append(node('small',`رد على ${row.name}: ${row.text.slice(0,100)}`),button('إلغاء الرد',()=>setReply(null)));
+      replyBar.append(node('small',`رد على ${row.name}: ${(row.text || (row.image?'صورة':'')).slice(0,100)}`),button('إلغاء الرد',()=>setReply(null)));
       input.focus();
     }
   }
@@ -59,12 +93,42 @@ export function openChat(box,ctx,openQuestion) {
     }
     render();
   });
+  const termOf = () => search.value.trim().toLocaleLowerCase('ar');
+  const matches = (row,term) => `${row.text} ${row.name} ${row.context || ''}`.toLocaleLowerCase('ar').includes(term);
+  const scan = button('بحث في السجل بالكامل',async()=>{
+    const term = termOf();
+    if (!term) return;
+    const run = ++searchRun, size = 30;
+    scan.disabled = true;
+    searchState.textContent = 'جاري البحث في السجل…';
+    let position;
+    for (;;) {
+      const clauses = [fs.orderBy(fs.documentId()),...(position?[fs.startAfter(position)]:[]),fs.limit(size)];
+      const snap = await ctx.run(()=>fs.getDocsFromServer(fs.query(ctx.col('royalChat'),...clauses)));
+      if (!active() || run !== searchRun) return;
+      if (!snap) {
+        searchState.textContent = 'تعذر إكمال البحث.';
+        break;
+      }
+      for (const doc of snap.docs) {
+        const row = chatRow(doc,ctx);
+        if (matches(row,term)) searchResults.set(doc.id,row);
+      }
+      render();
+      if (snap.size < size) {
+        searchState.textContent = `اكتمل البحث · ${searchResults.size} نتيجة`;
+        break;
+      }
+      position = snap.docs.at(-1);
+    }
+    scan.disabled = false;
+  },{hidden:true});
   function render() {
     if (hasMore === undefined && ctx.chatInitialized) { cursor = ctx.chatCursor; hasMore = ctx.chatHasMore; }
     older.disabled = !hasMore; legacy.disabled = !legacyMore;
-    const all = new Map([...historical,...ctx.messages]);
-    const term = search.value.trim().toLocaleLowerCase('ar');
-    const rows = [...all.values()].filter(row=>`${row.text} ${row.name}`.toLocaleLowerCase('ar').includes(term))
+    const all = new Map([...searchResults,...historical,...ctx.messages]);
+    const term = termOf();
+    const rows = [...all.values()].filter(row=>matches(row,term))
       .sort((a,b)=>(stamp(a.createdAt)||0)-(stamp(b.createdAt)||0)||a.id.localeCompare(b.id));
     const bottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     list.replaceChildren(...rows.map(row=>{
@@ -94,13 +158,18 @@ export function openChat(box,ctx,openQuestion) {
       const actions = group('bar',button('رد',()=>setReply(row)),...reactions);
       if (row.questionId) actions.append(button('فتح التساؤل',()=>openQuestion(row.questionId)));
       return group(`card message ${row.uid===ctx.uid?'mine':''}`,node('strong',row.name),node('small',` · ${time(row.createdAt)}`),
-        quote,node('p',row.text,{dir:'auto'}),actions);
+        quote,row.context ? node('p',row.context,{className:'muted'}) : '',linkedText(row.text),
+        imageButton(row.image) || '',actions);
     }));
     if (!rows.length) list.append(node('p',term?'لا توجد نتائج في الرسائل المحمّلة.':'ابدآ المحادثة برسالة.'));
     if (bottom) list.scrollTop = list.scrollHeight;
   }
-  search.oninput = render;
-  box.append(group('stack',search,group('bar',older,legacy),list,composer));
+  search.oninput = () => {
+    searchRun++; searchResults.clear(); searchState.textContent = '';
+    scan.disabled = false; scan.hidden = !termOf();
+    render();
+  };
+  box.append(group('stack',search,group('bar',scan,older,legacy),searchState,list,composer));
   render();
   return render;
 }
@@ -131,7 +200,7 @@ export function openAlbum(box,ctx) {
   const {fs} = ctx, active = ctx.activeView(), gallery = group('grid gallery');
   const source = ctx.col('royalAlbum'), latest = new Map(), history = new Map();
   const size = 8;
-  let cursor, legacyCursor, more, legacyMore = true, loading = false;
+  let cursor, legacyCursor, more, legacyMore = true, loading = false, paged = false;
   const load = button('تحميل صور أقدم',()=>fetchPage(false));
   const archive = button('تحميل دفعة من الأرشيف',()=>fetchPage(true));
   const upload = form(async data=>{
@@ -152,16 +221,7 @@ export function openAlbum(box,ctx) {
     gallery.replaceChildren(...[...rows].sort(([,a],[,b])=>(stamp(b.createdAt)||0)-(stamp(a.createdAt)||0)).map(([id,data])=>{
       const src = data.image ?? data.dataUrl ?? data.imageData ?? data.photo;
       const card = group('card stack');
-      if (typeof src === 'string' && src.length <= 1000000 && oldPhotoPattern.test(src)) {
-        const open = button('',()=>{
-          const dialog = $('photo-view'), image = dialog.querySelector('img');
-          image.src = src; image.alt = data.caption || 'صورة من الألبوم';
-          dialog.querySelector('p').textContent = data.caption || '';
-          dialog.showModal();
-        },{ariaLabel:'عرض الصورة بالحجم الكامل'});
-        open.append(node('img',null,{src,loading:'lazy',alt:data.caption || 'صورة من الألبوم'}));
-        card.append(open);
-      } else card.append(node('p','صيغة الصورة المحفوظة غير مدعومة.'));
+      card.append(imageButton(src,data.caption || 'صورة من الألبوم') || node('p','صيغة الصورة المحفوظة غير مدعومة.'));
       card.append(node('span',data.caption || ''),node('small',data.date || data.memoryDate || time(data.createdAt)));
       if (owner(data) === ctx.uid) card.append(button('حذف صورتي',async()=>{
         if (confirm('حذف هذه الصورة من الألبوم؟') && await ctx.run(()=>fs.deleteDoc(ctx.doc('royalAlbum',id)),'تم حذف الصورة.')) {
@@ -184,15 +244,15 @@ export function openAlbum(box,ctx) {
     if (snap) {
       snap.docs.forEach(doc=>history.set(doc.id,doc.data()));
       if (legacy) { legacyCursor = snap.docs.at(-1) || legacyCursor; legacyMore = snap.size===size; }
-      else { cursor = snap.docs.at(-1) || cursor; more = snap.size===size; }
+      else { paged = true; cursor = snap.docs.at(-1) || cursor; more = snap.size===size; }
     }
     render();
   }
   ctx.listen(fs.query(source,fs.orderBy('createdAt','desc'),fs.limit(size)),snap=>{
     latest.clear();
     snap.docs.forEach(doc=>latest.set(doc.id,doc.data({serverTimestamps:'estimate'})));
-    if (!cursor && !snap.metadata.fromCache) { cursor = snap.docs.at(-1); more = snap.size===size; }
+    if (!paged && !loading && !snap.metadata.fromCache) { cursor = snap.docs.at(-1); more = snap.size===size; }
     render();
-  });
+  },true,true);
   render();
 }

@@ -161,6 +161,46 @@ const match = (first,second)=> {
   return {point,text:point?'تطابقت الإجابتان!':'إجابتان مختلفتان'};
 };
 const guessCopy={first:'صاحب الدور: اكتب إجابتك بعيدًا عن نظر شريكك',second:'الشريك: خمّن الإجابة',result:'التخمينات الصحيحة'};
+export const compatibilityRounds = [
+  ['موعدنا المثالي؟','على البحر','في المنزل'],['هدية مفاجئة؟','ورد','رسالة حب'],
+  ['رحلتنا؟','جبال','شاطئ'],['سهرتنا؟','فيلم','حديث طويل'],['فطورنا؟','قهوة','شاي']
+];
+function sharedCompatibility(area,ctx) {
+  const {fs} = ctx, gameStops = [], game = group('stack');
+  const round = select(Object.fromEntries(compatibilityRounds.map(([title],i)=>[i,title])),{ariaLabel:'جولة التوافق'});
+  const status = node('p'), options = group('bar');
+  let partnerStop, ownStop;
+  function open() {
+    ownStop?.(); partnerStop?.(); partnerStop = undefined;
+    const key = round.value, [,a,b] = compatibilityRounds[Number(key)];
+    const ownRef = ctx.doc('royalCompatibility',key,'choices',ctx.uid);
+    const partnerRef = ctx.doc('royalCompatibility',key,'choices',ctx.other);
+    status.textContent = 'اختارا في وقتكما من حسابيكما. تظهر النتيجة بعد الاختيارين.';
+    options.replaceChildren(...[a,b].map(choice=>button(choice,()=>ctx.run(()=>fs.setDoc(ownRef,{choice,updatedAt:fs.serverTimestamp()})),
+      {disabled:true})));
+    ownStop = fs.onSnapshot(ownRef,{includeMetadataChanges:true},snap=>{
+      if (key!==round.value) return;
+      const mine = snap.data()?.choice;
+      Array.from(options.children).forEach(control=>{
+        control.disabled = !!mine;
+        control.setAttribute('aria-pressed',String(control.textContent===mine));
+      });
+      if (!mine || snap.metadata.hasPendingWrites || partnerStop) return;
+      partnerStop = fs.onSnapshot(partnerRef,other=>{
+        if (key!==round.value) return;
+        const theirs = other.data()?.choice;
+        status.textContent = theirs ? `${match(mine,theirs).text} · ${mine} / ${theirs}` : 'تم اختيارك. بانتظار الشريك.';
+      },error=>ctx.run(()=>Promise.reject(error)));
+    },error=>ctx.run(()=>Promise.reject(error)));
+  }
+  round.onchange = open;
+  game.append(round,options,status);
+  area.append(game);
+  open();
+  gameStops.push(()=>{ownStop?.();partnerStop?.();});
+  return ()=>gameStops.forEach(stop=>stop());
+}
+
 function sharedGame(area,ctx,section) {
   const start = ctx.viewStops.length;
   openJournal(area,ctx,section);
@@ -198,8 +238,7 @@ const play = {
     render();
   },
   know: area=>secretRounds(area,[['ما مشروبي المفضل؟',['شاي','قهوة','عصير']],['كيف أفضل قضاء أمسية هادئة؟',['فيلم','قراءة','مشي']],['ما الهدية التي تسعدني أكثر؟',['رسالة','ورد','تجربة مشتركة']]],match,guessCopy),
-  compatibility: area=>secretRounds(area,choices.map(options=>['اختاروا بشكل مستقل',options]),match,
-    {first:'اختيار اللاعب الأول',second:'اختيار اللاعب الثاني',result:'الاختيارات المتطابقة'}),
+  compatibility: sharedCompatibility,
   guess: area=>secretRounds(area,shuffle(questions.filter(q=>q.category==='love')).slice(0,3).map(q=>[q.text]),match,guessCopy),
   rock: area=>secretRounds(area,Array.from({length:3},()=>['اختيار سري',['حجر','ورقة','مقص']]),(a,b)=>{
     const point = {حجر:'مقص',ورقة:'حجر',مقص:'ورقة'}[a]===b;
@@ -248,8 +287,7 @@ const play = {
     const key=`daily-${day}`, ref=ctx.doc('royalProfiles',ctx.uid,'daily',key);
     const done=button('سجّل إتمام التحدي',()=>ctx.run(()=>ctx.fs.setDoc(ref,{completedAt:ctx.fs.serverTimestamp()})),{disabled:true});
     area.append(node('p',challenge),done);
-    ctx.listen(ref,snap=>{done.disabled=snap.exists();done.textContent=snap.exists()?'اكتمل تحدي اليوم ✓':'سجّل إتمام التحدي';});
-    return ctx.viewStops.at(-1);
+    return ctx.listen(ref,snap=>{done.disabled=snap.exists();done.textContent=snap.exists()?'اكتمل تحدي اليوم ✓':'سجّل إتمام التحدي';});
   },
   quick(area) {
     const status=node('h3','أجيبا عن أكبر عدد خلال ٣٠ ثانية.'), result=node('p');

@@ -1,4 +1,7 @@
 import {node,button,group,label,form,select,dateKey,stamp,time} from './ui.mjs';
+import {questions} from './questions.mjs';
+
+const questionIds = new Set(questions.map(item=>item.id));
 
 export const journal = {
   diary:{title:'يومياتنا',name:'عنوان اليوم',body:'ما الذي حدث اليوم؟'},
@@ -192,11 +195,31 @@ export async function exportData(ctx) {
     }
   }
   data.partnerAnswers = [];
+  data.answerReactions = [];
+  data.compatibility = [];
   data.capsuleContent = [];
   for (const {id:key} of data.answers) {
+    if (!questionIds.has(key)) continue;
     checkSession();
-    const doc = await fs.getDocFromServer(ctx.doc('answers',ctx.other,'questions',key));
-    if (doc.exists()) data.partnerAnswers.push({id:doc.id,data:doc.data()});
+    const other = ctx.other;
+    const doc = await fs.getDocFromServer(ctx.doc('answers',other,'questions',key));
+    if (!doc.exists()) continue;
+    data.partnerAnswers.push({id:doc.id,data:doc.data()});
+    for (const author of [uid,other]) {
+      checkSession();
+      const value = await fs.getDocFromServer(ctx.doc('royalAnswerReactions',key,'by',author));
+      if (value.exists()) data.answerReactions.push({questionId:key,uid:author,data:value.data()});
+    }
+  }
+  for (let i=0;i<5;i++) {
+    checkSession();
+    const key=String(i), other=ctx.other;
+    const own=await fs.getDocFromServer(ctx.doc('royalCompatibility',key,'choices',uid));
+    if (!own.exists()) continue;
+    data.compatibility.push({round:i,uid,data:own.data()});
+    checkSession();
+    const theirs=await fs.getDocFromServer(ctx.doc('royalCompatibility',key,'choices',other));
+    if (theirs.exists()) data.compatibility.push({round:i,uid:other,data:theirs.data()});
   }
   for (const {id,data:meta} of data.capsules) {
     checkSession();

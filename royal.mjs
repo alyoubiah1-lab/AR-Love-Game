@@ -18,7 +18,7 @@ const ctx = {
   col: (...path) => fs.collection(db,...path),
   doc: (...path) => fs.doc(db,...path),
   answers: new Map(), favorites:new Set(), messages:new Map(),
-  session:0, viewSession:0, viewStops:[], stops:[], uid:null, readAt:null,
+  session:0, viewSession:0, progress:new Map(), viewStops:[], stops:[], uid:null, readAt:null,
   notice: value => $('notice').textContent = value,
   async run(action, success) {
     const session = ctx.session;
@@ -40,16 +40,22 @@ const ctx = {
       return false;
     }
   },
-  listen(ref, action, scoped = true) {
+  listen(ref, action, scoped = true, metadata = false) {
     const session = ctx.session, view = ctx.viewSession;
     const active = () => session === ctx.session && (!scoped || view === ctx.viewSession);
-    const stop = fs.onSnapshot(ref, snapshot => {
+    const stop = fs.onSnapshot(ref,{includeMetadataChanges:metadata}, snapshot => {
       if (active()) action(snapshot);
     }, error => {
       if (active()) void ctx.run(() => Promise.reject(error));
     });
-    (scoped ? ctx.viewStops : ctx.stops).push(stop);
-    return stop;
+    const list = scoped ? ctx.viewStops : ctx.stops;
+    const release = () => {
+      stop();
+      const index = list.indexOf(release);
+      if (index >= 0) list.splice(index,1);
+    };
+    list.push(release);
+    return release;
   },
   activeView() {
     const session = ctx.session, view = ctx.viewSession;
@@ -125,6 +131,19 @@ function show(next) {
   }));
 }
 
+function preferenceButton(title,key) {
+  const control = button(title,()=>{
+    const enabled = document.body.classList.toggle(key);
+    try { localStorage.setItem(key,enabled?'1':'0'); } catch { /* Apply to this visit. */ }
+    control.setAttribute('aria-pressed',String(enabled));
+  });
+  control.setAttribute('aria-pressed',String(document.body.classList.contains(key)));
+  return control;
+}
+for (const key of ['light','no-motion']) {
+  try { document.body.classList.toggle(key,localStorage.getItem(key)==='1'); } catch { /* Use defaults. */ }
+}
+
 function dashboard(box) {
   const countdown = node('strong');
   const update = () => {
@@ -137,12 +156,13 @@ function dashboard(box) {
   ctx.viewStops.push(() => clearInterval(timer));
   const stats = group('grid'), recent = group('stack');
   box.append(group('card stat',node('small','زفافنا · ١٢ ديسمبر ٢٠٢٦'),countdown),
-    node('h3','إنجازاتنا'),stats,node('h3','آخر الأنشطة'),recent);
+    node('h3','إنجازاتنا'),stats,node('h3','آخر الأنشطة'),recent,
+    group('bar',preferenceButton('المظهر الفاتح','light'),preferenceButton('تقليل الحركة','no-motion')));
   const tile = (title,value) => group('card stat',node('small',title),node('strong',value));
   updateHome = () => {
     const total = ctx.answers.size, points = total*10, level = 1+Math.floor(total/10);
     stats.replaceChildren(tile('تساؤلاتي المجابة',total),tile('نقاطي',points),tile('مستواي',level),
-      tile('المفضلة',ctx.favorites.size),tile('الأوسمة',[total>=1?'أول إجابة':null,total>=10?'عشر لحظات':null,total>=50?'خمسون إجابة':null].filter(Boolean).join(' · ') || 'أجب لفتح أول وسام'));
+      tile(`تقدم ${names[ids.indexOf(ctx.other)]}`,ctx.progress.get(ctx.other) ?? 'بانتظار المزامنة'),tile('المفضلة',ctx.favorites.size),tile('الأوسمة',[total>=1?'أول إجابة':null,total>=10?'عشر لحظات':null,total>=50?'خمسون إجابة':null].filter(Boolean).join(' · ') || 'أجب لفتح أول وسام'));
     const items = [
       ...[...ctx.answers.values()].map(data=>({title:'إجابة على تساؤل',at:data.updatedAt})),
       ...[...ctx.messages.values()].map(data=>({title:`رسالة من ${data.name}`,at:data.createdAt}))
@@ -157,7 +177,7 @@ function questionView(box) {
   category.value = questionById.get(selectedId).category;
   const question = node('h3'), progress = node('progress',null,{max:1000}), progressText = node('small');
   const answer = node('textarea',null,{maxLength:4000,required:true});
-  const partner = node('p'), position = node('small');
+  const partner = node('p'), position = node('small'), reactions = group('bar');
   const save = button('حفظ إجابتي',async () => {
     const item = questionById.get(selectedId), value = answer.value.trim();
     if (!value) return ctx.notice('اكتب إجابة أولًا.');
@@ -168,8 +188,9 @@ function questionView(box) {
       }),'تم حفظ إجابتك.');
     } finally { save.disabled = false; }
   },{className:'primary'});
-  let unsubscribe, watching, dirty = false, partnerAnswer;
-  ctx.viewStops.push(() => unsubscribe?.());
+  let unsubscribe, watching, dirty = false, partnerAnswer, reactionStops = [];
+  const reactionValues = new Map();
+  ctx.viewStops.push(() => {unsubscribe?.(); reactionStops.forEach(stop=>stop());});
   const favorite = button('المفضلة',() => {
     const ref = ctx.doc('royalProfiles',ctx.uid,'favorites',selectedId);
     void ctx.run(() => ctx.favorites.has(selectedId)
@@ -185,7 +206,7 @@ function questionView(box) {
   });
   const pool = () => questions.filter(item => category.value === 'favorites' ? ctx.favorites.has(item.id) : item.category === category.value);
   const controls = group('bar',button('السابق',()=>cycle(-1)),button('التالي',()=>cycle(1)),favorite,share,shareAnswer);
-  const editor = group('stack',position,question,controls,label('إجابتي',answer),save,partner);
+  const editor = group('stack',position,question,controls,label('إجابتي',answer),save,partner,reactions);
   box.append(group('stack',progressText,progress,group('bar',button('تساؤل اليوم',() => {
     const day = Date.parse(dateKey())/86400000;
     choose(questions[day % questions.length],true);
@@ -224,15 +245,40 @@ function questionView(box) {
       unsubscribe?.();
       watching = target;
       partnerAnswer = '';
+      reactionStops.splice(0).forEach(stop=>stop());
+      reactionValues.clear();
       if (target) unsubscribe = ctx.listen(ctx.doc('answers',ctx.other,'questions',target), snap => {
+        if (target !== watching) return;
         partnerAnswer = snap.data()?.answer || '';
+        if (partnerAnswer && !reactionStops.length) {
+          reactionStops = ids.map(uid=>ctx.listen(ctx.doc('royalAnswerReactions',target,'by',uid),value=>{
+            if (target !== watching) return;
+            reactionValues.set(uid,value.data()?.emoji);
+            renderReactions(target);
+          }));
+        }
         updateQuestions();
       });
     }
+    renderReactions(item.id);
     shareAnswer.hidden = !partnerAnswer;
     partner.textContent = partnerAnswer ? `${names[ids.indexOf(ctx.other)]}\n${partnerAnswer}` :
       'تظهر الإجابتان بعد أن يجيب كل منكما.';
   };
+  function renderReactions(id) {
+    reactions.replaceChildren();
+    if (!partnerAnswer) return;
+    const own = reactionValues.get(ctx.uid), theirs = reactionValues.get(ctx.other);
+    for (const emoji of ['❤️','😍','🤝','🥰']) {
+      const control = button(emoji,()=>{
+        const ref = ctx.doc('royalAnswerReactions',id,'by',ctx.uid);
+        return ctx.run(()=>own===emoji?fs.deleteDoc(ref):fs.setDoc(ref,{emoji}));
+      },{ariaLabel:`تفاعل ${emoji}`});
+      control.setAttribute('aria-pressed',String(own===emoji));
+      reactions.append(control);
+    }
+    if (theirs) reactions.append(node('small',`تفاعل ${names[ids.indexOf(ctx.other)]}: ${theirs}`));
+  }
   updateQuestions();
 }
 
@@ -256,6 +302,7 @@ onAuthStateChanged(auth,user => {
   ctx.viewStops.splice(0).forEach(stop=>stop());
   ctx.stops.splice(0).forEach(stop=>stop());
   ctx.answers.clear();
+  ctx.progress.clear();
   ctx.favorites.clear();
   ctx.messages.clear();
   ctx.readAt = null;
@@ -279,9 +326,34 @@ onAuthStateChanged(auth,user => {
   ctx.notice(`أهلًا ${names[ids.indexOf(ctx.uid)]} ♡`);
   show('home');
   const session = ctx.session;
-  ctx.stops.push(fs.onSnapshot(ctx.col('answers',ctx.uid,'questions'),{includeMetadataChanges:true},snap=>{
+  let serverTotal, storedTotal, progressReady = false, reportedTotal;
+  const progressRef = ctx.doc('royalProfiles',ctx.uid,'state','progress');
+  function syncProgress() {
+    if (!progressReady || serverTotal===undefined || storedTotal===serverTotal || reportedTotal===serverTotal) return;
+    const total=serverTotal;
+    reportedTotal=total;
+    fs.setDoc(progressRef,{total}).catch(()=>{
+      if (session===ctx.session && reportedTotal===total) reportedTotal=undefined;
+    });
+  }
+  ctx.listen(progressRef,snap=>{
+    if (snap.metadata.fromCache) return;
+    storedTotal=snap.data()?.total;
+    progressReady=true;
+    syncProgress();
+  },false,true);
+  ctx.listen(ctx.doc('royalProfiles',ctx.other,'state','progress'),snap=>{
+    const value=snap.data()?.total;
+    if (Number.isInteger(value)) ctx.progress.set(ctx.other,value);
+    updateHome();
+  },false);
+  ctx.stops.push(fs.onSnapshot(fs.query(ctx.col('answers',ctx.uid,'questions'),fs.orderBy('question')),{includeMetadataChanges:true},snap=>{
     if (session !== ctx.session) return;
-    ctx.answers = new Map(snap.docs.map(doc => [doc.id,{...doc.data(),pending:doc.metadata.hasPendingWrites}]));
+    ctx.answers = new Map(snap.docs.filter(doc=>questionById.has(doc.id)).map(doc => [doc.id,{...doc.data(),pending:doc.metadata.hasPendingWrites}]));
+    if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+      serverTotal=ctx.answers.size;
+      syncProgress();
+    }
     updateHome(); updateQuestions();
   },error=>{ if (session === ctx.session) void ctx.run(()=>Promise.reject(error)); }));
   ctx.listen(ctx.col('royalProfiles',ctx.uid,'favorites'),snap=>{
@@ -307,7 +379,7 @@ onAuthStateChanged(auth,user => {
     redrawUnread(); updateHome(); updateChat();
     if (incoming.length && page !== 'chat') ctx.notice(`رسالة جديدة من ${incoming.at(-1).name}`);
     if (page === 'chat') void markChat();
-  },false);
+  },false,true);
 });
 
 if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('emulator')) {
