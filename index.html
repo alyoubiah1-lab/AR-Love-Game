@@ -1,0 +1,147 @@
+ 
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عبدالرحمن ♡ ريم</title>
+<style>
+*{box-sizing:border-box}
+body{
+background:linear-gradient(135deg,#713353,#20132f);
+color:white;font-family:Arial;
+min-height:100vh;text-align:center;padding:20px
+}
+main{max-width:500px;margin:auto}
+section{
+background:#ffffff18;
+padding:20px;border-radius:25px;
+margin-top:20px
+}
+button{
+background:#ffd1e7;color:#491b38;
+border:0;border-radius:15px;
+padding:15px;margin:5px;
+font-size:16px;cursor:pointer
+}
+#question{
+font-size:24px;line-height:1.8;
+min-height:100px;padding:20px 0
+}
+textarea{
+width:100%;padding:15px;
+border-radius:12px;font-size:16px
+}
+</style>
+</head>
+<body>
+<main>
+<h1>عبدالرحمن ♡ ريم</h1>
+<p>عمرين بقلب واحد 💍</p>
+<section>
+<button onclick="mode('know')">💬 تعارف</button>
+<button onclick="mode('guess')">🎯 كم تعرفني؟</button>
+<button onclick="mode('choice')">💕 لو خيروك</button>
+<button onclick="mode('challenge')">🎲 تحديات</button>
+<p id="turn"></p>
+<p id="question"></p>
+<textarea id="answer" placeholder="اكتب إجابتك"></textarea>
+<button onclick="save()">حفظ الإجابة 💌</button>
+<button onclick="next()">السؤال التالي</button>
+</section>
+<section>
+<h3>النقاط 🏆</h3>
+<button onclick="point(0)">عبدالرحمن: <span id="a">0</span> +</button>
+<button onclick="point(1)">ريم: <span id="r">0</span> +</button>
+</section>
+<section>
+<h3>ذكرياتنا ❤️</h3>
+<div id="notes"></div>
+</section>
+</main>
+<script>
+const questions={
+know:[
+"ما أول شيء أعجبك في الطرف الثاني؟",
+"كيف تتخيل حياتنا بعد الزواج؟",
+"ما أكثر شيء يسعدك؟",
+"ما أجمل صفة تحبها في شريك حياتك؟",
+"كيف تحب أن أعبر عن اهتمامي بك؟",
+"ما وجهة السفر التي تتمناها معنا؟",
+"ما حلمك الذي تريد تحقيقه؟",
+"كيف تحب أن نحل خلافاتنا؟",
+"ما معنى الحب بالنسبة لك؟",
+"كيف تتخيل بيت أحلامنا؟"
+],
+guess:[
+"ما لوني المفضل؟",
+"ما أكلتي المفضلة؟",
+"ما أكثر شيء يسعدني؟",
+"ما مشروبي المفضل؟",
+"هل أفضل البحر أم الجبال؟",
+"ما الهدية التي أحبها؟",
+"هل أحب المفاجآت؟",
+"ما أكثر شيء يضحكني؟"
+],
+choice:[
+"سفر إلى باريس أم المالديف؟",
+"رسالة حب أم بوكيه ورد؟",
+"عشاء رومانسي أم جلسة على البحر؟",
+"فيلم معًا أم رحلة بالسيارة؟",
+"قهوة الصباح أم سهرة المساء؟",
+"بيت على البحر أم بين الجبال؟"
+],
+challenge:[
+"اذكر ثلاث صفات تحبها في الطرف الثاني",
+"اختر أغنية تهديها لشريك حياتك",
+"اختر اسم دلع للطرف الثاني",
+"صف علاقتنا بثلاث كلمات",
+"اكتب رسالة حب من سطر واحد",
+"اذكر ثلاثة أحلام تتمنى تحقيقها معنا"
+]
+};
+let current="know",index=0,turn=0;
+let scores=[0,0],notes=[];
+try{
+scores=JSON.parse(localStorage.getItem("scores"))||[0,0];
+notes=JSON.parse(localStorage.getItem("notes"))||[];
+}catch(e){}
+const names=["عبدالرحمن","ريم"];
+const el=id=>document.getElementById(id);
+function render(){
+el("question").textContent=questions[current][index];
+el("turn").textContent="الدور على "+names[turn]+" ♡";
+el("answer").value="";
+el("a").textContent=scores[0];
+el("r").textContent=scores[1];
+el("notes").replaceChildren();
+notes.forEach(n=>{
+let p=document.createElement("p");
+p.textContent=n;
+el("notes").appendChild(p);
+});
+}
+function mode(m){
+current=m;index=0;render();
+}
+function next(){
+index=(index+1)%questions[current].length;
+turn=1-turn;render();
+}
+function point(n){
+scores[n]++;
+localStorage.setItem("scores",JSON.stringify(scores));
+el("a").textContent=scores[0];
+el("r").textContent=scores[1];
+}
+function save(){
+let answer=el("answer").value.trim();
+if(!answer)return;
+notes.push(names[turn]+": "+questions[current][index]+" — "+answer);
+localStorage.setItem("notes",JSON.stringify(notes));
+render();
+}
+render();
+</script>
+</body>
+</html>
