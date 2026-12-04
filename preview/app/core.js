@@ -46,10 +46,6 @@ function renderMoments(){
  el('momentStats').textContent=filtered.length+' لحظة • '+items.filter(m=>rows[me]['momentfav5-'+m.key]?.active).length+' مفضلة';
  if(!filtered.length)feed.append(make('p','لا توجد مشاركات بعد ♡'));
  for(const m of filtered){const card=make('article','');card.className='momentCard';
- if(m.storagePath==='moments/'+ids[m.i]+'/'+m.key&&/^(image|video)\//.test(m.mediaType||'')){
- const load=make('button','عرض الوسائط');card.append(load);load.onclick=async()=>{const owner=me;load.disabled=true;try{const blob=await getBlob(storageRef(momentStorage,m.storagePath),100*1024*1024);if(me!==owner||!card.isConnected)return;const u=URL.createObjectURL(blob);momentUrls.add(u);const media=make(m.mediaType.startsWith('video/')?'video':'img','');media.src=u;if(media.tagName==='VIDEO'){media.controls=true;media.playsInline=true;media.addEventListener('play',()=>feed.querySelectorAll('video').forEach(v=>{if(v!==media)v.pause()}))}else media.alt=m.caption||'لحظة';load.replaceWith(media)}catch(e){load.textContent='تعذر العرض، أعد المحاولة';load.disabled=false}}
- }else if(/^data:image\/jpeg;base64,/.test(m.media||'')){const img=make('img','');img.src=m.media;img.alt=m.caption||'لحظة';img.loading='lazy';card.append(img)}
- else if(/^data:video\/(mp4|webm);base64,/.test(m.media||'')){const v=make('video','');v.src=m.media;v.controls=true;v.playsInline=true;v.preload='metadata';v.addEventListener('play',()=>feed.querySelectorAll('video').forEach(o=>{if(o!==v)o.pause()}));card.append(v)}
  const foot=make('footer','');foot.append(make('strong',names[m.i]),make('p',m.caption||''));const k='momentreact5-'+m.key;
  for(const emoji of ['❤️','😭','🫣','😚','😏','😡']){const b=make('button',emoji+' '+rows.filter(r=>r[k]?.emoji===emoji).length);b.onclick=()=>safe(k,{emoji:rows[me][k]?.emoji===emoji?'':emoji});foot.append(b)}
  foot.append(make('p',(m.category||'يوميات')+' • '+(m.created?new Date(m.created).toLocaleDateString('ar-SA'):'') ));
