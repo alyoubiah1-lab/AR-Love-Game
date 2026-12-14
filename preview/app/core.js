@@ -67,3 +67,6 @@ el('momentPublish').onclick=async()=>{const owner=me,f=el('momentFile').files[0]
 
 if("serviceWorker" in navigator)Promise.resolve().catch(()=>{});
 showPage('home');
+
+// Random shared chat questions, using existing question bank and chat records.
+(()=>{const button=document.createElement('button');button.type='button';button.id='chatLuckyQuestion';button.textContent='🎲 سؤال بالحظ';button.style.minHeight='44px';el('replyQuestion').after(button);let pool=[];let last='';button.onclick=async()=>{if(me<0||button.disabled)return;if(!pool.length)pool=[...new Set(Object.values(questions).flat())];if(pool.length>1&&pool.every(x=>x===last))pool=[];if(!pool.length)return;let index=Math.floor(Math.random()*pool.length);if(pool.length>1&&pool[index]===last)index=(index+1)%pool.length;const question=pool[index],owner=me;button.disabled=true;try{await extra('chat-'+crypto.randomUUID(),{text:'🎲 سؤال بالحظ\n'+question,context:question,image:'',video:'',replyTo:''});if(me===owner){last=question;pool.splice(index,1);el('chatStatus').textContent='تم إرسال السؤال ♡'}}catch(e){if(me===owner)el('chatStatus').textContent='تعذر إرسال السؤال: '+e.message}finally{button.disabled=false}}})();
